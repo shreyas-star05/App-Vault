@@ -2,11 +2,7 @@ package com.shreyas.almari;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AppOpsManager;
 import android.app.PendingIntent;
-import android.app.usage.UsageEvents;
-import android.app.usage.UsageStats;
-import android.app.usage.UsageStatsManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -30,7 +26,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
@@ -96,7 +91,7 @@ public class MainActivity extends Activity {
     private String launchGroup;
     private int insetTop = 24, insetBottom = 16;
 
-    /** Reading every app's name and use takes a moment, so it happens off the screen's thread. */
+    /** Reading every app's name takes a moment, so it happens off the screen's thread. */
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     /** Size and "can it be put away" per app, worked out again only after the app is updated. */
     private final Map<String, long[]> facts = new ConcurrentHashMap<String, long[]>();
@@ -311,11 +306,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private boolean seesUsage() {
-        int m = getSystemService(AppOpsManager.class).unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName());
-        return m == AppOpsManager.MODE_ALLOWED;
-    }
-
     private static final Set<String> STORES = new HashSet<String>(java.util.Arrays.asList(
             PLAY, "com.sec.android.app.samsungapps", "com.amazon.venezia", "org.fdroid.fdroid", "com.sec.android.easyMover"));
 
@@ -330,31 +320,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Every app with an icon in the app drawer: name, kind, and how often it was opened in the last 7 days. */
+    /** Every app with an icon in the app drawer: its name and what kind of app it is. */
     private void readApps() {
-        boolean usage = seesUsage();
-        Map<String, Integer> opens = new HashMap<String, Integer>();
-        Map<String, UsageStats> stats = Collections.<String, UsageStats>emptyMap();
-        if (usage) {
-            try {
-                UsageStatsManager um = getSystemService(UsageStatsManager.class);
-                long now = System.currentTimeMillis(), day = 86_400_000L;
-                UsageEvents events = um.queryEvents(now - 7 * day, now);
-                UsageEvents.Event e = new UsageEvents.Event();
-                String last = null;
-                while (events != null && events.hasNextEvent()) {
-                    events.getNextEvent(e);
-                    if (e.getEventType() != UsageEvents.Event.ACTIVITY_RESUMED) continue;
-                    String p = e.getPackageName();
-                    // moving between an app's own screens isn't another opening
-                    if (!p.equals(last)) opens.put(p, opens.containsKey(p) ? opens.get(p) + 1 : 1);
-                    last = p;
-                }
-                stats = um.queryAndAggregateUsageStats(now - 60 * day, now);
-            } catch (RuntimeException e) {
-                Log.w(TAG, "usage", e);
-            }
-        }
         JSONArray out = new JSONArray();
         Set<String> seen = new HashSet<String>();
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -367,15 +334,12 @@ public class MainActivity extends Activity {
                 JSONObject o = new JSONObject().put("p", p).put("n", name.isEmpty() ? p : name).put("c", a.category);
                 if ((a.flags & ApplicationInfo.FLAG_SYSTEM) != 0) o.put("y", true);
                 if (fromFile(a)) o.put("f", true);
-                if (opens.containsKey(p)) o.put("u", opens.get(p));
-                UsageStats s = stats.get(p);
-                if (s != null && s.getLastTimeUsed() > 0) o.put("m", s.getLastTimeUsed());
                 out.put(o);
             } catch (JSONException | RuntimeException e) {
                 Log.w(TAG, "app " + p, e);
             }
         }
-        emit("t", "apps", "usage", usage, "list", out);
+        emit("t", "apps", "list", out);
     }
 
     // ------------------------------------------------------------------ the queue
@@ -842,17 +806,6 @@ public class MainActivity extends Activity {
             worker.execute(new Runnable() {
                 @Override public void run() { readApps(); }
             });
-        }
-
-        @JavascriptInterface
-        public void askUsage() {
-            Intent direct = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", getPackageName(), null));
-            go(direct.resolveActivity(pm) != null ? direct : new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
-        }
-
-        @JavascriptInterface
-        public String me() {
-            return getPackageName();
         }
 
         @JavascriptInterface

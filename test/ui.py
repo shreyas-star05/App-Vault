@@ -69,34 +69,43 @@ def run():
         p.reload(); p.wait_for_timeout(700); assert '1 on your phone' in p.inner_text('.tile.wide')
         # an app Android won't archive
         p.click('.tile >> nth=5 >> .open'); p.wait_for_timeout(600); p.click('.row >> nth=0 >> .switch'); p.wait_for_timeout(600); shot('11-cant'); p.evaluate('goBack()'); p.wait_for_timeout(500); p.evaluate('goBack()'); p.wait_for_timeout(600)
-        # ---- all apps
+        # ---- all apps: eight folders
         p.evaluate("localStorage.removeItem('mine')"); p.reload(); p.wait_for_timeout(700)
-        p.click('#tabs button >> nth=1'); p.wait_for_timeout(900); shot('20-all-noaccess')
-        assert p.evaluate("document.querySelector('#track').scrollLeft") > 300 and p.locator('#allow').count() == 1
-        p.click('#allow'); p.wait_for_timeout(600); shot('21-ask'); p.click('#sheet .plain'); assert calls()[-1] == ['info','com.shreyas.almari']
-        p.click('#sheet .main'); assert calls()[-1] == ['askUsage']; p.evaluate("localStorage.setItem('usage','1');onHost({t:'state'})"); p.wait_for_timeout(900); shot('22-all')
-        assert not p.evaluate("document.querySelector('#sheet').classList.contains('on')") and p.locator('#allow').count() == 0
-        names = lambda sel: p.eval_on_selector_all(sel, 'e=>e.map(x=>x.innerText.trim())')
-        assert names('#shelf .shelf:first-child .t')[:3] == ['WhatsApp','Instagram','YouTube'], names('#shelf .shelf:first-child .t')
-        groups = p.eval_on_selector_all('#shelf .shelf', "e=>Object.fromEntries(e.map(x=>[x.querySelector('.hd b').innerText,[...x.querySelectorAll('.t')].map(t=>t.innerText)]))"); print(json.dumps(groups, ensure_ascii=False))
-        assert groups['My own apps'] == ['Sample One','Sample Two','Sample Three','Sample Four'] and 'LIC Insurance' in groups['Money & payments'] and groups['Everything else'] == ['Zingo'] and list(groups)[-1] == 'Everything else' and 'Offline Music' in groups['Movies & music']
-        p.eval_on_selector('#alls','e=>e.scrollTop=620'); p.wait_for_timeout(300); shot('23-all-mid')
-        # open a long group
-        p.click('.hd[data-k=work]'); p.wait_for_timeout(500); assert p.locator('.hd[data-k=work] ~ .grid .cell').count() == 10
-        # tap opens, press and hold shows more, scrolling away cancels
-        p.eval_on_selector('#alls','e=>e.scrollTop=0'); p.click('[data-p="com.whatsapp"] >> nth=0'); assert calls()[-1] == ['open','com.whatsapp']
-        bx = p.locator('[data-p="com.instagram.android"] >> nth=0').bounding_box(); cx, cy = bx['x']+20, bx['y']+20
-        p.mouse.move(cx, cy); p.mouse.down(); p.wait_for_timeout(600); p.mouse.up(); p.wait_for_timeout(500); shot('24-hold'); assert calls()[-1] == ['open','com.whatsapp'] and 'Move to another group' in p.inner_text('#sheet')
-        p.click('text=Move to another group'); p.wait_for_timeout(500); shot('25-move'); r = p.locator('.newkind .round').bounding_box(); assert r['x'] + r['width'] <= 345, r; p.fill('.newkind input','Time wasters'); p.click('.newkind .round'); p.wait_for_timeout(600)
-        g = p.eval_on_selector_all('#shelf .hd b','e=>e.map(x=>x.innerText)'); assert 'Time wasters' in g, g
-        # put away straight from here, then it's grey and still listed
-        p.fill('#find','zin'); p.wait_for_timeout(200); assert p.locator('#shelf .cell').count() == 1
-        bx = p.locator('#shelf .cell').bounding_box(); p.mouse.move(bx['x']+20, bx['y']+20); p.mouse.down(); p.wait_for_timeout(600); p.mouse.up(); p.wait_for_timeout(400)
-        p.click('#sheet .menu >> text=Put away'); p.wait_for_timeout(500); p.click('#sheet .main'); p.wait_for_timeout(1500); assert p.locator('#shelf .cell .away').count() == 1, 'grey'
-        p.click('#shelf .cell'); p.wait_for_timeout(2600); assert calls()[-1][:2] == ['run','back'] and p.locator('#shelf .cell .away').count() == 0
-        assert p.evaluate('goBack()') is True and p.input_value('#find') == ''
-        p.click('#how button >> nth=1'); p.wait_for_timeout(600); shot('26-use'); assert names('#shelf .line .t')[0].startswith('WhatsApp')
-        p.click('#how button >> nth=0'); assert p.evaluate('goBack()') is True; p.wait_for_timeout(900); assert p.evaluate("document.querySelector('#track').scrollLeft") < 2; shot('27-home-dock')
+        p.click('#tabs button >> nth=1'); p.wait_for_timeout(900); shot('20-folders')
+        tiles = lambda: p.eval_on_selector_all('.fold','e=>e.map(x=>x.dataset.f)')
+        apps = lambda f: p.eval_on_selector_all(f'.fold[data-f={f}] [data-p]','e=>e.map(x=>x.dataset.p)')
+        fits = lambda: p.evaluate("(()=>{const l=[...document.querySelectorAll('.fold')].pop().getBoundingClientRect(),d=document.querySelector('#tabs').getBoundingClientRect(),a=document.querySelector('#alls');return l.bottom<=d.top && a.scrollHeight<=a.clientHeight+1})()")
+        assert len(tiles()) == 8 and fits(), (tiles(), fits())
+        assert apps('social')[0] == 'com.whatsapp' and tiles()[0] == 'social'
+        small = p.eval_on_selector_all('.fold .cell','e=>Math.min(...e.map(x=>Math.min(x.offsetWidth,x.offsetHeight)))'); print('smallest tap area', small); assert small >= 38
+        total = p.inner_text('#count')
+        # tap an app right inside a folder; its folder and place move up next visit, not under your finger
+        for _ in range(3): p.click('.fold[data-f=travel] [data-p="com.ubercab"]')
+        assert calls()[-1] == ['open','com.ubercab'] and tiles()[0] == 'social'
+        p.evaluate('goBack()'); p.wait_for_timeout(900); p.click('#tabs button >> nth=1'); p.wait_for_timeout(900)
+        assert tiles()[0] == 'travel' and apps('travel')[0] == 'com.ubercab', (tiles(), apps('travel'))
+        # open a folder, open an app from it
+        p.click('.fold[data-f=more] .all'); p.wait_for_timeout(600); shot('21-open-folder'); assert p.locator('#sheet .grid .cell').count() > 6
+        p.click('#sheet [data-p="com.sec.android.app.myfiles"]'); p.wait_for_timeout(600); assert calls()[-1] == ['open','com.sec.android.app.myfiles'] and not p.evaluate("document.querySelector('#sheet').classList.contains('on')")
+        def hold(sel):
+            x = p.locator(sel).first.bounding_box(); p.mouse.move(x['x']+x['width']/2, x['y']+x['height']/2); p.mouse.down(); p.wait_for_timeout(600); p.mouse.up(); p.wait_for_timeout(500)
+        hold('.fold[data-f=social] [data-p="com.truecaller"]'); shot('22-hold'); p.click('text=Keep first in this folder'); p.wait_for_timeout(500); assert apps('social')[0] == 'com.truecaller'
+        hold('.fold[data-f=social] [data-p="com.truecaller"]'); p.click('text=Move to another folder'); p.wait_for_timeout(500); shot('23-move'); p.click("#sheet >> text=Shopping"); p.wait_for_timeout(500); assert 'com.truecaller' in apps('shop')
+        # rename with an emoji and arrange by hand
+        p.click('.fold[data-f=money] .lid', position={'x':30,'y':14}); p.wait_for_timeout(500); p.click('.fhead .round'); p.wait_for_timeout(500); p.fill('#sheet input','Paisa \U0001F4B0'); shot('24-edit')
+        was = tiles().index('money'); p.click('#sheet >> text=Move earlier'); p.click('#sheet .main'); p.wait_for_timeout(500)
+        assert tiles().index('money') == was - 1 and 'Paisa' in p.inner_text('.fold[data-f=money] .lid')
+        # search, put away and bring back
+        p.click('#look'); p.wait_for_timeout(500); p.fill('#sheet input','zin'); p.wait_for_timeout(200); shot('25-find'); assert p.locator('#sheet .cell').count() == 1
+        hold('#sheet .cell'); p.click('#sheet .menu >> text=Put away'); p.wait_for_timeout(500); p.click('#sheet .main'); p.wait_for_timeout(1500); assert p.evaluate("__phone['com.example.zing'][0]") == 'away' and p.inner_text('#count') == total
+        p.click('.fold[data-f=more] .all'); p.wait_for_timeout(500); p.click('#sheet [data-p="com.example.zing"]'); p.wait_for_timeout(2600); assert calls()[-1][:2] == ['run','back']
+        for h in (640, 700, 920): p.set_viewport_size({'width':360,'height':h}); p.wait_for_timeout(200); print('height', h, 'fits' if fits() else 'scrolls')
+        p.set_viewport_size({'width':360,'height':780}); p.evaluate('goBack()'); p.wait_for_timeout(900); shot('27-home-dock')
+        # someone updating from 0.3 keeps their moves
+        p.evaluate("localStorage.setItem('mine', JSON.stringify({added:{},hidden:[],pins:[],names:{},place:{'com.truecaller':'money','com.ubercab':'k99'},kinds:[],opens:{'com.ubercab':2},order:'use'}))"); p.reload(); p.wait_for_timeout(700)
+        m = p.evaluate("JSON.parse(localStorage.getItem('mine'))"); assert m['folder'] == {'com.truecaller':'money'} and 'place' not in m and m['opens'] == {'com.ubercab':2}, m
+        p.click('#tabs button >> nth=1'); p.wait_for_timeout(900); assert len(tiles()) == 8 and tiles()[0] == 'travel'
+        p.evaluate("localStorage.removeItem('mine')"); p.reload(); p.wait_for_timeout(700)
         # dark
         p.click('#theme'); p.wait_for_timeout(300); shot('12-theme-mid'); p.wait_for_timeout(700); shot('13-dark'); p.click('.tile >> nth=1 >> .open'); p.wait_for_timeout(700); shot('14-dark-group'); p.evaluate('goBack()'); p.wait_for_timeout(600)
         p.click('#tabs button >> nth=1'); p.wait_for_timeout(900); shot('28-dark-all'); p.evaluate('goBack()'); p.wait_for_timeout(800)

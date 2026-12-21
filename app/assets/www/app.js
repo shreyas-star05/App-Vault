@@ -6,7 +6,7 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const mine = Object.assign({ added: {}, hidden: [], pins: [], names: {}, told: false, place: {}, kinds: [], opens: {}, order: 'kind' }, store.get('mine', {}));
+const mine = Object.assign({ added: {}, hidden: [], pins: [], names: {}, told: false, opens: {}, folder: {}, titles: {}, tops: [], order8: [] }, store.get('mine', {}));
 const save = () => store.set('mine', mine);
 const cats = window.CATALOG;
 const baseName = {};
@@ -16,7 +16,7 @@ let info = {};        // package -> {s: 'in' | 'away' | 'none', size, can}
 let busy = {};        // package -> text while it is being brought back
 let open = null;      // category id on screen
 let queue = null;
-let roll = Object.assign({ usage: false, list: [] }, store.get('roll', {}));   // every app on the phone, as last seen
+let roll = Object.assign({ list: [] }, store.get('roll', {}));   // every app on the phone, as last seen
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -134,16 +134,24 @@ function drawGroup() {
     }));
   }
 }
-// ---------------------------------------------------------------- all apps
-const kinds = () => [...window.SORTER.kinds, ...mine.kinds];
-const kindOf = a => {
-  if (mine.place[a.p] && kinds().some(k => k.id === mine.place[a.p])) return mine.place[a.p];
-  const cup = mine.added[a.p];
-  return cup && cup !== 'other' ? cup : window.SORTER.kindOf(a);
-};
-const uses = a => roll.usage ? a.u || 0 : mine.opens[a.p] || 0;
-const byUse = (a, b) => uses(b) - uses(a) || (roll.usage ? (b.m || 0) - (a.m || 0) : 0) || a.n.localeCompare(b.n);
-const full = new Set();
+// ---------------------------------------------------------------- all apps: eight big folders
+const FOLDERS = [
+  ['social', 'Socials', ['chat']], ['money', 'Money & UPI', ['money']], ['work', 'AI & work', ['work', 'read']], ['quick', 'Food & quick', ['food', 'quick']],
+  ['shop', 'Shopping', ['shop', 'home']], ['travel', 'Travel', ['cabs', 'trips']], ['fun', 'Fun & photos', ['fun', 'photo', 'games']], ['more', 'Docs & phone', ['gov', 'health', 'own', 'tools', 'misc']],
+].map(([id, name, kinds]) => ({ id, name, kinds }));
+// Moves made in 0.3, when there were many smaller types, land in the matching folder.
+if (mine.place) {
+  for (const p in mine.place) { const f = FOLDERS.find(x => x.kinds.includes(mine.place[p])); if (f && !mine.folder[p]) mine.folder[p] = f.id; }
+  delete mine.place; delete mine.kinds; delete mine.order; save();
+}
+const folderName = f => mine.titles[f.id] || f.name;
+const folderOf = a => FOLDERS.find(f => f.id === mine.folder[a.p]) || FOLDERS.find(f => f.kinds.includes(window.SORTER.kindOf(a)));
+// A sensible order before there are any taps to count: the apps most people open daily.
+const DAILY = ['com.whatsapp', 'com.google.android.apps.nbu.paisa.user', 'com.phonepe.app', 'com.instagram.android', 'com.samsung.android.dialer', 'com.google.android.dialer', 'com.google.android.youtube', 'com.android.chrome', 'com.google.android.gm', 'com.sec.android.app.camera', 'com.sec.android.gallery3d', 'com.google.android.apps.photos', 'com.google.android.apps.maps', 'com.anthropic.claude', 'com.openai.chatgpt', 'com.google.android.apps.bard', 'net.one97.paytm', 'in.org.npci.upiapp', 'com.snapchat.android', 'org.telegram.messenger', 'com.microsoft.teams', 'com.microsoft.office.outlook', 'in.amazon.mShop.android.shopping', 'com.flipkart.android', 'com.myntra.android', 'com.meesho.supply', 'com.digilocker.android', 'com.android.settings', 'com.sec.android.app.myfiles', 'com.ubercab', 'com.rapido.passenger', 'com.makemytrip', 'com.ixigo.train.ixitrain'];
+const daily = p => { const i = DAILY.indexOf(p); return i < 0 ? DAILY.length : i; };
+const uses = a => mine.opens[a.p] || 0;
+const top = a => mine.tops.includes(a.p);
+const byUse = (a, b) => top(b) - top(a) || (st(a.p) === 'away') - (st(b.p) === 'away') || uses(b) - uses(a) || daily(a.p) - daily(b.p) || a.n.localeCompare(b.n);
 /** Everything on the phone, plus apps that are put away. */
 function everyone() {
   const on = roll.list.filter(a => st(a.p) !== 'none');
@@ -151,107 +159,109 @@ function everyone() {
   for (const p of all()) if (st(p) === 'away' && !have.has(p)) on.push({ p, n: nameOf(p), c: -1 });
   return on;
 }
-const since = m => { const d = Math.floor((Date.now() - m) / 864e5); return !m ? 'Not opened lately' : d < 1 ? 'Opened today' : d < 2 ? 'Opened yesterday' : `Opened ${d} days ago`; };
-const cell = (a, fresh) => `<button class="cell${fresh ? ' new' : ''}" data-p="${esc(a.p)}">${icon(a.p, '', a.n)}<span class="t">${esc(a.n)}</span></button>`;
-function drawShelf() {
-  const list = everyone(), q = $('#find').value.trim().toLowerCase();
-  $('#count').textContent = list.length ? plural(list.length, 'app') : '';
-  $('#how').style.setProperty('--at', mine.order === 'use' ? 1 : 0);
-  $('#how').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === mine.order));
-  setHTML($('#ask'), roll.usage || !list.length || q ? '' : `<div class="soft askcard"><b>Put your most-used apps first</b><p>App Vault needs to see which apps you open. It has no internet access, so this stays on your phone.</p><button class="soft pill" id="allow">Allow</button></div>`);
-  if (!list.length) return setHTML($('#shelf'), '<div class="soft sunk empty">Looking at your apps…</div>');
-  const sorted = [...list].sort(byUse);
-  if (q) {
-    const hit = sorted.filter(a => a.n.toLowerCase().includes(q)).sort((a, b) => b.n.toLowerCase().startsWith(q) - a.n.toLowerCase().startsWith(q));
-    return setHTML($('#shelf'), hit.length ? `<div class="soft shelf"><div class="grid">${hit.map(a => cell(a)).join('')}</div></div>` : '<div class="soft sunk empty">No app by that name.</div>');
-  }
-  if (mine.order === 'use') {
-    return setHTML($('#shelf'), `<div class="soft shelf">${sorted.map((a, i) => { const n = uses(a); return `<button class="line" data-p="${esc(a.p)}"><span class="no">${i + 1}</span>${icon(a.p, '', a.n)}<span class="t">${esc(a.n)}<small>${st(a.p) === 'away' ? 'Put away' : !roll.usage ? (n ? `Opened ${plural(n, 'time')} from here` : 'Not opened from here yet') : n ? `Opened ${plural(n, 'time')} this week` : since(a.m)}</small></span></button>`; }).join('')}</div>`);
-  }
-  const groups = {};
-  sorted.forEach(a => (groups[kindOf(a)] ||= []).push(a));
-  const weight = g => g.reduce((s, a) => s + uses(a), 0);
-  const order = kinds().filter(k => groups[k.id]).sort((a, b) => (a.id === 'misc') - (b.id === 'misc') || weight(groups[b.id]) - weight(groups[a.id]));
-  const top = sorted.filter(a => uses(a) > 0 && st(a.p) === 'in').slice(0, 8);
-  setHTML($('#shelf'), (top.length >= 4 ? `<div class="soft shelf"><div class="hd"><b>Most used</b><span>${roll.usage ? 'This week' : 'From here'}</span></div><div class="grid">${top.map(a => cell(a)).join('')}</div></div>` : '') +
-    order.map(k => {
-      const g = groups[k.id], more = g.length > 8, all8 = full.has(k.id);
-      const head = `<b>${esc(k.name)}</b><span>${g.length}${more ? ic('down') : ''}</span>`;
-      return `<div class="soft shelf${all8 ? ' full' : ''}">${more ? `<button class="hd" data-k="${esc(k.id)}" aria-expanded="${all8}">${head}</button>` : `<div class="hd">${head}</div>`}<div class="grid">${g.slice(0, all8 ? 999 : 8).map((a, i) => cell(a, all8 && i > 7 && popped === k.id)).join('')}</div></div>`;
-    }).join(''));
+const cell = (a, label) => `<button class="cell" data-p="${esc(a.p)}" aria-label="${esc(a.n)}">${icon(a.p, '', a.n)}${label ? `<span class="t">${esc(a.n)}</span>` : ''}</button>`;
+let order = null;      // set once per visit, so folders never jump while you're looking
+function sortFolders() {
+  const n = {}; everyone().forEach(a => { const f = folderOf(a).id; n[f] = (n[f] || 0) + uses(a); });
+  const base = FOLDERS.map(f => f.id);
+  order = mine.order8.length === base.length ? mine.order8 : [...base].sort((a, b) => (n[b] || 0) - (n[a] || 0) || base.indexOf(a) - base.indexOf(b));
 }
-let popped = null;
+const inside = f => everyone().filter(a => folderOf(a) === f).sort(byUse);
+function drawShelf() {
+  const list = everyone();
+  $('#count').textContent = list.length ? plural(list.length, 'app') : '';
+  if (!list.length) return;
+  if (!order) sortFolders();
+  setHTML($('#shelf'), order.map(id => {
+    const f = FOLDERS.find(x => x.id === id), g = inside(f), many = g.length > 6;
+    return `<div class="soft fold" data-f="${f.id}"><button class="lid" data-f="${f.id}" aria-label="Open ${esc(folderName(f))}, ${plural(g.length, 'app')}"><b>${esc(folderName(f))}</b></button>
+      <div class="in">${g.slice(0, many ? 5 : 6).map(a => cell(a)).join('')}${many ? `<button class="cell all" data-f="${f.id}" aria-label="All ${g.length} apps"><span>+${g.length - 5}</span></button>` : ''}</div></div>`;
+  }).join(''));
+}
 function openApp(p) {
   if (st(p) === 'away') return bringBack([p]);
   mine.opens[p] = (mine.opens[p] || 0) + 1; save();
   H.open(p);
 }
-// tap opens; press and hold shows what else can be done
-{
+/** Tap opens; press and hold shows what else can be done. Works on the page and inside an open folder. */
+function handle(box) {
   let t = 0, held = false, x0 = 0, y0 = 0;
-  const box = $('#shelf'), off = () => { clearTimeout(t); t = 0; };
+  const off = () => { clearTimeout(t); t = 0; };
   box.addEventListener('pointerdown', e => {
-    const b = e.target.closest('[data-p]'); held = false; off(); if (!b) return;
+    const a = e.target.closest('[data-p]'), f = e.target.closest('[data-f]'); held = false; off(); if (!a && !f) return;
     x0 = e.clientX; y0 = e.clientY;
-    t = setTimeout(() => { held = true; buzz('done'); holdSheet(b.dataset.p); }, 430);
+    t = setTimeout(() => { held = true; buzz('done'); if (a) holdSheet(a.dataset.p); else editFolder(f.dataset.f); }, 430);
   });
   box.addEventListener('pointermove', e => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) off(); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => box.addEventListener(n, off));
-  box.addEventListener('contextmenu', e => e.preventDefault());
+  box.addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
   box.addEventListener('click', e => {
     if (held) { held = false; return; }
-    const b = e.target.closest('[data-p]'), h = e.target.closest('[data-k]');
-    if (b) { buzz('tick'); openApp(b.dataset.p); }
-    else if (h) { buzz('tick'); const k = h.dataset.k; if (full.has(k)) full.delete(k); else full.add(k); popped = k; drawShelf(); popped = null; }
+    const a = e.target.closest('[data-p]'), f = e.target.closest('[data-f]');
+    if (a) { buzz('tick'); shut(); openApp(a.dataset.p); } else if (f) { buzz('tick'); openFolder(f.dataset.f); }
   });
+}
+handle($('#shelf'));
+function openFolder(id) {
+  const f = FOLDERS.find(x => x.id === id), g = inside(f);
+  const b = el('div', 'openfold', `<div class="fhead"><h2>${esc(folderName(f))}</h2><button class="soft round" aria-label="Edit folder">${ic('pen')}</button></div>${g.length ? `<div class="grid">${g.map(a => cell(a, true)).join('')}</div>` : '<p>Nothing here yet. Press and hold any app to move it here.</p>'}`);
+  b.querySelector('.round').onclick = () => { buzz('tick'); editFolder(id); };
+  if (g.length) handle(b.querySelector('.grid'));
+  sheet(b);
+}
+function editFolder(id) {
+  const f = FOLDERS.find(x => x.id === id);
+  const b = el('div', '', `<h2>Edit folder</h2><input class="search" maxlength="20" aria-label="Folder name"><div class="duo" style="margin:14px 0 0"><button class="soft pill"><span>Move earlier</span></button><button class="soft pill"><span>Move later</span></button></div><div class="acts"><button class="soft main">Done</button>${mine.order8.length ? '<button class="plain">Let use decide the order</button>' : ''}</div>`);
+  const i = b.querySelector('input'); i.value = folderName(f);
+  const keep = () => { const v = i.value.trim(); if (v && v !== f.name) mine.titles[id] = v; else delete mine.titles[id]; save(); drawShelf(); };
+  i.onkeydown = e => { if (e.key === 'Enter') shut(); };
+  const [up, down] = b.querySelectorAll('.pill');
+  const step = d => { const o = [...order], at = o.indexOf(id), to = at + d; if (to < 0 || to >= o.length) return; [o[at], o[to]] = [o[to], o[at]]; order = mine.order8 = o; save(); drawShelf(); ends(); buzz('tick'); };
+  const ends = () => { up.disabled = order[0] === id; down.disabled = order[order.length - 1] === id; };
+  up.onclick = () => step(-1); down.onclick = () => step(1); ends();
+  b.querySelector('.main').onclick = () => shut();
+  const auto = b.querySelector('.plain'); if (auto) auto.onclick = () => { mine.order8 = []; save(); sortFolders(); drawShelf(); shut(); };
+  sheet(b, keep);
 }
 function holdSheet(p) {
   const a = everyone().find(x => x.p === p); if (!a) return;
-  const k = kinds().find(x => x.id === kindOf(a));
-  const b = el('div', '', `<div class="who">${icon(p, '', a.n)}<div><h2>${esc(a.n)}</h2><p>${esc(k.name)}${roll.usage && a.m ? ` · ${since(a.m).toLowerCase()}` : ''}</p></div></div><div class="menu"></div>`);
+  const f = folderOf(a), away = st(p) === 'away';
+  const b = el('div', '', `<div class="who">${icon(p, '', a.n)}<div><h2>${esc(a.n)}</h2><p>${esc(folderName(f))}${away ? ' · put away' : info[p].size ? ` · ${size(info[p].size).join(' ')}` : ''}</p></div></div><div class="menu"></div>`);
   const m = b.querySelector('.menu');
-  const item = (i, text, f, stay) => { const x = el('button', '', ic(i) + `<span>${text}</span>`); x.onclick = () => { buzz('tick'); if (!stay) shut(); f(); }; m.append(x); };
-  if (st(p) === 'away') item('out', 'Bring back', () => bringBack([p]));
-  else {
-    item('open', 'Open', () => openApp(p));
-    if (!a.y && info[p].can !== false) item('in', 'Put away', () => {
-      if (mine.pins.includes(p)) return toast('You asked to keep this one. Its group in App Vault can change that.');
-      if (!all().includes(p)) { mine.added[p] = 'other'; mine.names[p] = a.n; save(); refresh(); }   // so it has a place to come back from
-      putAway([p]);
-    });
-  }
-  item('move', 'Move to another group', () => moveSheet(a), true);
+  const item = (i, text, fn, stay) => { const x = el('button', '', ic(i) + `<span>${text}</span>`); x.onclick = () => { buzz('tick'); if (!stay) shut(); fn(); }; m.append(x); };
+  if (away) item('out', 'Bring back', () => bringBack([p])); else item('open', 'Open', () => openApp(p));
+  item('pin', top(a) ? 'Stop keeping it first' : 'Keep first in this folder', () => { mine.tops = top(a) ? mine.tops.filter(x => x !== p) : [...mine.tops, p]; save(); drawShelf(); });
+  item('move', 'Move to another folder', () => moveSheet(a), true);
+  if (!away && !a.y && info[p].can !== false) item('in', 'Put away', () => {
+    if (mine.pins.includes(p)) return toast('You asked to always keep this one. Change that in the Vault page.');
+    if (!all().includes(p)) { mine.added[p] = 'other'; mine.names[p] = a.n; save(); refresh(); }   // so it has a place to come back from
+    putAway([p]);
+  });
   item('info', 'App settings', () => H.info(p));
   sheet(b);
 }
 function moveSheet(a) {
-  const now = kindOf(a);
-  const b = el('div', '', `<h2>Where does ${esc(a.n)} belong?</h2><div class="kinds"></div><div class="newkind"><input class="search" placeholder="Or name a new group" maxlength="24" aria-label="New group name"><button class="soft round" aria-label="Create group">${ic('check')}</button></div>`);
-  b.style.cssText = 'display:flex;flex-direction:column;min-height:0';
-  const to = (id, name) => { buzz('tick'); mine.place[a.p] = id; mine.kinds = mine.kinds.filter(k => k.id === id || Object.values(mine.place).includes(k.id)); save(); shut(); drawShelf(); toast(`${a.n} is now in ${name}`); };
-  b.querySelector('.kinds').append(...kinds().map(k => { const x = el('button', 'soft get', esc(k.name)); x.setAttribute('aria-pressed', k.id === now); x.onclick = () => to(k.id, k.name); return x; }));
-  const make = () => {
-    const name = b.querySelector('input').value.trim(); if (!name) return b.querySelector('input').focus();
-    let k = kinds().find(x => x.name.toLowerCase() === name.toLowerCase());
-    if (!k) { k = { id: 'my' + Date.now().toString(36), name }; mine.kinds.push(k); }
-    to(k.id, k.name);
-  };
-  b.querySelector('.round').onclick = make;
-  b.querySelector('input').onkeydown = e => { if (e.key === 'Enter') make(); };
+  const now = folderOf(a);
+  const b = el('div', '', `<h2>Move ${esc(a.n)} to</h2><div class="kinds"></div>`);
+  b.querySelector('.kinds').append(...order.map(id => FOLDERS.find(f => f.id === id)).map(f => {
+    const x = el('button', 'soft get', esc(folderName(f))); x.setAttribute('aria-pressed', f === now);
+    x.onclick = () => { buzz('tick'); mine.folder[a.p] = f.id; save(); shut(); drawShelf(); toast(`${a.n} is now in ${folderName(f)}`); };
+    return x;
+  }));
   sheet(b);
 }
-$('#ask').onclick = e => {
-  if (!e.target.closest('#allow')) return;
+$('#look').onclick = () => {
   buzz('tick');
-  const b = el('div', '', `<h2>Let App Vault see app usage</h2><ol class="steps"><li><span>Tap Open settings, find App Vault and switch it on.</span></li><li><span>If it says “restricted setting”, tap App info below, then the three dots at the top right, then Allow restricted settings.</span></li><li><span>Come back here and tap Open settings again.</span></li></ol>
-    <div class="acts"><button class="soft main">Open settings</button><button class="plain">App info</button></div>`);
-  b.querySelector('.main').onclick = () => { buzz('tick'); H.askUsage(); };
-  b.querySelector('.plain').onclick = () => { buzz('tick'); H.info(H.me()); };
-  sheet(b);
+  const b = el('div', 'openfold', `<input class="search" type="search" placeholder="Find an app" aria-label="Find an app" enterkeyhint="go" autocomplete="off" style="margin-top:0"><div class="grid"></div>`);
+  const i = b.querySelector('input'), g = b.querySelector('.grid');
+  const find = () => {
+    const q = i.value.trim().toLowerCase();
+    const hit = everyone().filter(a => a.n.toLowerCase().includes(q)).sort((x, y) => (q ? y.n.toLowerCase().startsWith(q) - x.n.toLowerCase().startsWith(q) : 0) || byUse(x, y));
+    setHTML(g, hit.slice(0, 24).map(a => cell(a, true)).join('') || '<p>No app by that name.</p>');
+  };
+  i.oninput = find; i.onkeydown = e => { const f = g.querySelector('[data-p]'); if (e.key === 'Enter' && f) { shut(); openApp(f.dataset.p); } };
+  handle(g); find(); sheet(b); setTimeout(() => i.focus(), 350);
 };
-$('#how').onclick = e => { const v = e.target.dataset.v; if (!v || v === mine.order) return; buzz('tick'); mine.order = v; save(); drawShelf(); };
-$('#find').oninput = drawShelf;
-$('#find').onkeydown = e => { if (e.key === 'Enter') { const f = $('#shelf [data-p]'); if (f && $('#find').value.trim()) { $('#find').blur(); openApp(f.dataset.p); } } };
 
 // the two pages, and the dock that follows the finger
 const track = $('#track'), tabs = $('#tabs');
@@ -261,7 +271,7 @@ const onTrack = () => {
   tabs.style.setProperty('--at', at);
   const now = at > .5 ? 'alls' : 'cup';
   tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === now));
-  if (now !== tab) { tab = now; $('#find').blur(); if (tab === 'alls') H.apps(); }
+  if (now !== tab) { tab = now; if (tab === 'alls') { sortFolders(); drawShelf(); H.apps(); } }
 };
 track.addEventListener('scroll', onTrack, { passive: true });
 const turn = v => track.scrollTo({ left: v === 'alls' ? track.clientWidth : 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -371,11 +381,7 @@ function drawPick() {
 window.onHost = m => {
   if (m.t === 'step') step(m.p, m.i);
   else if (m.t === 'state') { refresh(); H.apps(); }
-  else if (m.t === 'apps') {
-    const got = !roll.usage && m.usage;
-    roll = { usage: m.usage, list: m.list }; store.set('roll', roll); refresh();
-    if (got) { shut(); toast('Your most-used apps now come first'); }
-  }
+  else if (m.t === 'apps') { roll = { list: m.list }; store.set('roll', roll); refresh(); }
   else if (m.t === 'busy') { if (m.text) busy[m.p] = m.text; else delete busy[m.p]; if (open) drawGroup(); }
   else if (m.t === 'installed') { if (picker) { picker.apps = m.list; drawPick(); } }
   else if (m.t === 'note') toast(`${nameOf(m.p)}: ${m.text}`);
@@ -391,7 +397,7 @@ window.onHost = m => {
     else if (q) toast(q.mode === 'away' ? 'Nothing was put away.' : m.maybe ? 'If you said yes, the download starts in a moment.' : 'Nothing was brought back.');
   }
 };
-window.goBack = () => { if ($('#sheet').classList.contains('on')) { if (queue) H.stop(); else shut(); return true; } if (open) { leave(); return true; } if (tab === 'alls') { if ($('#find').value) { $('#find').value = ''; drawShelf(); } else turn('cup'); return true; } return false; };
+window.goBack = () => { if ($('#sheet').classList.contains('on')) { if (queue) H.stop(); else shut(); return true; } if (open) { leave(); return true; } if (tab === 'alls') { turn('cup'); return true; } return false; };
 
 // ---------------------------------------------------------------- theme: a circle opens from the switch
 function paint(dark) { document.documentElement.classList.toggle('dark', dark); $('#theme').setAttribute('aria-checked', dark); H.bars(dark); }

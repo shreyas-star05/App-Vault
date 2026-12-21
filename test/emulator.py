@@ -60,10 +60,9 @@ s = state(); check('sees the dummy app', s['s'] == 'in' and s['size'] > 0, s); c
 p.js("window.__got=[]; const _o=window.onHost; window.onHost=m=>{__got.push(m); _o(m)}")
 got = lambda t: p.js(f"JSON.stringify(__got.filter(m=>m.t==='{t}').pop()||null)")
 p.js('Host.apps()'); a = json.loads(until(lambda: got('apps') != 'null' and got('apps'), 30) or 'null')
-check('lists apps, usage still off', a and len(a['list']) > 5 and a['usage'] is False, a and [x['n'] for x in a['list']])
-sh(f'appops set {PKG} GET_USAGE_STATS allow'); p.js('__got.length=0; Host.apps()'); a = json.loads(until(lambda: got('apps') != 'null' and got('apps'), 30) or 'null')
-d = a and next((x for x in a['list'] if x['p'] == DUMMY), None); check('usage on: counts the dummy being opened', a and a['usage'] and d and d.get('u', 0) >= 1, d)
-p.js("document.querySelector('#tabs button:nth-of-type(2)').click()"); time.sleep(3); shot('2-all-apps')
+check('lists apps', a and len(a['list']) > 5, a and [x['n'] for x in a['list']])
+check('asks for no usage access', 'PACKAGE_USAGE_STATS' not in sh(f'dumpsys package {PKG}'))
+p.js("document.querySelector('#tabs button:nth-of-type(2)').click()"); time.sleep(3); shot('2-all-apps'); check('eight folders', p.js("document.querySelectorAll('.fold').length") == 8)
 check('real icon loads', p.js("(async()=>{const r=await fetch('/icon/com.example.dummy');return r.status+' '+(await r.blob()).size})()"), p.js("(async()=>{const r=await fetch('/icon/com.example.dummy');return r.status+' '+(await r.blob()).size})()"))
 if s.get('can'):
     p.js(f"__got.length=0; Host.run('away', '[\"{DUMMY}\"]')")

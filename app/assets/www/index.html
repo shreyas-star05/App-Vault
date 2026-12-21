@@ -19,6 +19,8 @@
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 16 16.5 7.5M9.5 7.5h7v7"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 11v5.5M12 7.6v.1"/><circle cx="12" cy="12" r="8.5"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+    <symbol id="i-look" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="m5 19 1-4L16 5l3 3L9 18zM14 7l3 3"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
     <symbol id="i-move" viewBox="0 0 24 24"><path d="M4 7.5a2 2 0 0 1 2-2h3.5l2 2.3H18a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM9.5 13.3h5M12.5 11l2.3 2.3-2.3 2.3"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 4.2v1.6M12 18.2v1.6M4.2 12h1.6M18.2 12h1.6M6.5 6.5l1.1 1.1M16.4 16.4l1.1 1.1M17.5 6.5l-1.1 1.1M7.6 16.4l-1.1 1.1"/></symbol>
@@ -46,10 +48,7 @@
   <p class="foot">Pressed in means put away. Raised means on your phone.</p>
 </section>
 <section class="screen pane" id="alls" aria-label="All apps">
-  <header class="top"><h1>All apps</h1><span id="count"></span></header>
-  <input id="find" class="search" type="search" placeholder="Find an app" aria-label="Find an app" enterkeyhint="go" autocomplete="off">
-  <div id="how" class="seg" role="tablist" aria-label="Order"><i></i><button role="tab" data-v="kind">By type</button><button role="tab" data-v="use">Most used</button></div>
-  <div id="ask"></div>
+  <header class="top"><h1>All apps</h1><span id="count"></span><button id="look" class="soft round" aria-label="Find an app"><svg class="ic"><use href="#i-look"/></svg></button></header>
   <div id="shelf"></div>
 </section>
 </div>
