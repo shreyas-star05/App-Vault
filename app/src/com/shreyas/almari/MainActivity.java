@@ -492,6 +492,14 @@ public class MainActivity extends Activity {
         public void onReceive(Context c, Intent i) {
             String p = i.getStringExtra("app");
             boolean mine = mode != NONE && i.getIntExtra("ticket", -1) == ticket && p != null && p.equals(current);
+            Intent ask = i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
+            Log.i(TAG, "answer for " + p + ": status " + i.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)
+                    + ", unarchive " + i.getIntExtra(PackageInstaller.EXTRA_UNARCHIVE_STATUS, -999) + ", asks " + (ask != null));
+            // For a restore, Android puts "ask the person first" in the unarchive status, not in the usual one.
+            if (ask != null && mine && i.getIntExtra(PackageInstaller.EXTRA_UNARCHIVE_STATUS, -999) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                if (!show(ask)) skip("the pop-up couldn't open.");
+                return;
+            }
             if (i.hasExtra(PackageInstaller.EXTRA_UNARCHIVE_STATUS)) {
                 unarchiveNews(p, i, mine);
                 return;
@@ -499,8 +507,7 @@ public class MainActivity extends Activity {
             int s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (!mine) return;
             if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                Intent ui = i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
-                if (ui == null || !show(ui)) skip("the pop-up couldn't open.");
+                if (ask == null || !show(ask)) skip("the pop-up couldn't open.");
             } else if (mode == AWAY) {
                 if (s == PackageInstaller.STATUS_SUCCESS || archived(p)) {
                     archivedOk();

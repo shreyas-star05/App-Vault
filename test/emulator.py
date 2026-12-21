@@ -75,6 +75,6 @@ if s.get('can'):
     t = tap_text(['Restore', 'OK', 'Yes']); check('restore pop-up appears', t, t)
     done = json.loads(until(lambda: got('done') != 'null' and got('done'), 40) or 'null'); check('restore queue finishes', done is not None, done)
     time.sleep(6); print('messages:', p.js('JSON.stringify(__got)')); shot('4-restore')
-log = sh('logcat -d -s AndroidRuntime:E "App Vault:*" chromium:E'); print(log[-3000:]); check('no crash', 'FATAL EXCEPTION' not in log)
+log = sh('logcat -d -s AndroidRuntime:E "App Vault:*" chromium:E'); [print('LOG', l[:300]) for l in log.splitlines()[-25:]]; check('no crash', 'FATAL EXCEPTION' not in log)
 bad = [r for r in results if not r[0]]; pathlib.Path('shots/results.txt').write_text('\n'.join(f"{'PASS' if g else 'FAIL'} {n} {d}" for g, n, d in results))
 print(f'{len(results)-len(bad)} of {len(results)} passed'); sys.exit(1 if bad else 0)
