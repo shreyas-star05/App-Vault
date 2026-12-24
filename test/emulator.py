@@ -57,7 +57,7 @@ state = lambda: json.loads(p.js(f"Host.state('[\"{DUMMY}\"]')"))[DUMMY]
 check('page starts without errors', p.js("document.querySelectorAll('.tile').length") == 9)
 check('insets reach the page', p.js("getComputedStyle(document.documentElement).getPropertyValue('--top')"))
 s = state(); check('sees the dummy app', s['s'] == 'in' and s['size'] > 0, s); check('Android says it can be archived', s.get('can'), s)
-p.js("(()=>{const m=JSON.parse(localStorage.getItem('mine')||'{}');m.tops=['com.example.dummy'];localStorage.setItem('mine',JSON.stringify(m));location.reload()})()"); time.sleep(4)   # so it's among a folder's first six
+p.js("(()=>{const m=JSON.parse(localStorage.getItem('mine')||'{}');m.tops=['com.example.dummy'];m.added={'com.example.dummy':'other'};m.names={'com.example.dummy':'Dummy Shop'};localStorage.setItem('mine',JSON.stringify(m));location.reload()})()"); time.sleep(4)   # so it's among a folder's first six
 p.js("window.__got=[]; const _o=window.onHost; window.onHost=m=>{__got.push(m); _o(m)}")
 got = lambda t: p.js(f"JSON.stringify(__got.filter(m=>m.t==='{t}').pop()||null)")
 p.js('Host.apps()'); a = json.loads(until(lambda: got('apps') != 'null' and got('apps'), 30) or 'null')
