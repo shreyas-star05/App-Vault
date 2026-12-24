@@ -5,7 +5,9 @@ button, and shows every app on the phone sorted by type and by how often it's us
 
 - **Vault:** 77 popular Indian apps in 8 groups, plus any app you add. Raised means on the phone, pressed in means put away.
 - **All apps:** eight big folders on one screen; tap an app right inside its folder. The most-opened come first.
-- **No internet and no usage-access permission.** Only apps opened from inside App Vault are counted.
+- **Widget:** the same eight folders on the home screen. Tap an icon to open the app, or the folder to see everything in it.
+  Add it with the button at the top of All apps, or from the phone's widget list. It follows the phone's light or dark mode.
+- **No internet and no usage-access permission.** Only apps opened from App Vault or its widget are counted.
 - Needs Android 15 or newer.
 
 `./build.sh` builds it. `python3 test/ui.py <chrome>` checks the screens on a pretend phone; every push also runs the

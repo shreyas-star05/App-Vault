@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="bg">#E7E5E1</color>
+    <color name="ink">#26252A</color>
+    <color name="soft">#625F5B</color>
+    <color name="hot">#B23A19</color>
     <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorBackground">@color/bg</item>
         <item name="android:colorAccent">#EE5A35</item>
         <item name="android:windowSplashScreenBackground">@color/bg</item>
     </style>
+    <!-- Opens an app from the widget without showing anything of its own. -->
+    <style name="Pass" parent="@android:style/Theme.NoDisplay"/>
+    <string name="widget_name">App folders</string>
+    <string name="widget_text">Your eight folders. Tap an app to open it.</string>
+    <string name="widget_empty">Tap to open App Vault once, and your folders appear here.</string>
 </resources>

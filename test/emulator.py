@@ -57,6 +57,7 @@ state = lambda: json.loads(p.js(f"Host.state('[\"{DUMMY}\"]')"))[DUMMY]
 check('page starts without errors', p.js("document.querySelectorAll('.tile').length") == 9)
 check('insets reach the page', p.js("getComputedStyle(document.documentElement).getPropertyValue('--top')"))
 s = state(); check('sees the dummy app', s['s'] == 'in' and s['size'] > 0, s); check('Android says it can be archived', s.get('can'), s)
+p.js("(()=>{const m=JSON.parse(localStorage.getItem('mine')||'{}');m.tops=['com.example.dummy'];localStorage.setItem('mine',JSON.stringify(m));location.reload()})()"); time.sleep(4)   # so it's among a folder's first six
 p.js("window.__got=[]; const _o=window.onHost; window.onHost=m=>{__got.push(m); _o(m)}")
 got = lambda t: p.js(f"JSON.stringify(__got.filter(m=>m.t==='{t}').pop()||null)")
 p.js('Host.apps()'); a = json.loads(until(lambda: got('apps') != 'null' and got('apps'), 30) or 'null')
@@ -64,12 +65,37 @@ check('lists apps', a and len(a['list']) > 5, a and [x['n'] for x in a['list']])
 check('asks for no usage access', 'PACKAGE_USAGE_STATS' not in sh(f'dumpsys package {PKG}'))
 p.js("document.querySelector('#tabs button:nth-of-type(2)').click()"); time.sleep(3); shot('2-all-apps'); check('eight folders', p.js("document.querySelectorAll('.fold').length") == 8)
 check('real icon loads', p.js("(async()=>{const r=await fetch('/icon/com.example.dummy');return r.status+' '+(await r.blob()).size})()"), p.js("(async()=>{const r=await fetch('/icon/com.example.dummy');return r.status+' '+(await r.blob()).size})()"))
+# ---- the widget on the real home screen
+def nodes():
+    out = []
+    for n in re.findall(r'<node [^>]*>', ui()):
+        g = dict(re.findall(r'([\w-]+)="([^"]*)"', n)); b = list(map(int, re.findall(r'\d+', g.get('bounds', '')))); out.append((g.get('content-desc', ''), g.get('text', ''), g.get('package', ''), b))
+    return out
+def tap_desc(start, secs=20):
+    def look():
+        for d, t, k, b in nodes():
+            if d.startswith(start) and len(b) == 4: sh(f'input tap {(b[0]+b[2])//2} {(b[1]+b[3])//2}'); return d
+    return until(look, secs)
+front = lambda: (re.search(r'topResumedActivity=.*? (\S+/\S+)', sh('dumpsys activity activities')) or [None, ''])[1]
+has = lambda: json.loads(p.js('JSON.stringify(Host.widget())') or '""')
+check('home screen can take the widget', has() == 'off', has()); p.js("document.querySelector('#towidget').click()"); time.sleep(3); shot('w0-ask')
+t = tap_text(['Add to home screen', 'Add to Home screen', 'Add automatically', 'ADD AUTOMATICALLY']); check('home screen asks to add it', t, t); time.sleep(3)
+check('widget is on the home screen', until(lambda: has() == 'on', 15), has())
+sh('input keyevent HOME'); time.sleep(4); shot('w1-light'); d = [x[0] for x in nodes() if x[0]]; check('widget shows folders', sum(x.startswith('Open ') and ' app' in x for x in d) >= 4, d)
+dn = next((x['n'] for x in a['list'] if x['p'] == DUMMY), 'Dummy') if a else 'Dummy'
+check('dummy app is in the widget', tap_desc(dn), dn); time.sleep(3); check('tapping its icon opens it', front().startswith(DUMMY), front())
+sh('input keyevent HOME'); time.sleep(2); check('folder tapped', tap_desc('Open Docs')); time.sleep(4); shot('w2-folder'); check('folder opens in App Vault', front().startswith(PKG) and 'Docs' in str(p.js("document.querySelector('#sheet.on h2')?.textContent")), p.js("document.querySelector('#sheet.on h2')?.textContent"))
+check('taps in the widget are counted', p.js("JSON.parse(localStorage.getItem('mine')).opens['com.example.dummy']") == 1); p.js('goBack()')
+sh('cmd uimode night yes'); sh('input keyevent HOME'); time.sleep(5); shot('w3-dark'); sh('cmd uimode night no'); time.sleep(3)
+print(sh(f'am start -W -n {PKG}/.MainActivity')); time.sleep(3)
 if s.get('can'):
     p.js(f"__got.length=0; Host.run('away', '[\"{DUMMY}\"]')")
     t = tap_text(['Archive', 'OK', 'Yes']); check('archive pop-up appears', t, t)
     done = json.loads(until(lambda: got('done') != 'null' and got('done'), 40) or 'null'); check('app reports it put away', done and done['ok'] == 1 and done['bytes'] > 0, done)
     check('Android really archived it', state()['s'] == 'away' and DUMMY not in sh('pm list packages com.example'), state()); time.sleep(2); shot('3-away')
     check('grey icon still loads', str(p.js("fetch('/icon/com.example.dummy').then(r=>r.status)")) == '200')
+    sh('input keyevent HOME'); time.sleep(4); shot('w4-put-away'); check('put-away app turns grey in the widget', any(x[0] == dn + ', put away' for x in nodes()), [x[0] for x in nodes() if x[0]])
+    tap_desc(dn + ', put away'); t = tap_text(['Cancel', 'No']); check('tapping it asks to bring it back', t and any('estore' in x for x in t), t); time.sleep(8)
     p.js(f"__got.length=0; Host.run('back', '[\"{DUMMY}\"]')")
     t = tap_text(['Restore', 'OK', 'Yes']); check('restore pop-up appears', t, t)
     done = json.loads(until(lambda: got('done') != 'null' and got('done'), 40) or 'null'); check('restore queue finishes', done is not None, done)

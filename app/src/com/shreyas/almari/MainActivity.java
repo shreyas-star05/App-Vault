@@ -3,8 +3,10 @@ package com.shreyas.almari;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -16,11 +18,8 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Bundle;
@@ -46,10 +45,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayDeque;
@@ -76,7 +72,8 @@ public class MainActivity extends Activity {
     /** A reserved address that never leaves the app; every request to it is answered below. */
     private static final String HOST = "appassets.androidplatform.net";
     private static final String STATUS = "com.shreyas.almari.STATUS";
-    private static final String BRING = "com.shreyas.almari.BRING";
+    static final String BRING = "com.shreyas.almari.BRING";
+    static final String FOLDER = "com.shreyas.almari.FOLDER";
     private static final String PLAY = "com.android.vending";
     /** How long a brought-back app may show "Waiting" with no download in sight before it's called off. */
     private static final long NO_DOWNLOAD_MS = 45_000;
@@ -88,7 +85,8 @@ public class MainActivity extends Activity {
     /** Size of each app put away from here, so the dial can say how much space that freed. */
     private SharedPreferences sizes;
     private boolean pageReady;
-    private String launchGroup;
+    /** What the app was opened for: a group or one app to bring back, or a folder to show. */
+    private String launchGroup, launchApp, launchFolder;
     private int insetTop = 24, insetBottom = 16;
 
     /** Reading every app's name takes a moment, so it happens off the screen's thread. */
@@ -168,13 +166,19 @@ public class MainActivity extends Activity {
     }
 
     private void readLaunch(Intent i) {
-        if (i != null && BRING.equals(i.getAction())) launchGroup = i.getStringExtra("group");
+        if (i == null) return;
+        if (BRING.equals(i.getAction())) {
+            launchGroup = i.getStringExtra("group");
+            launchApp = i.getStringExtra("app");
+        } else if (FOLDER.equals(i.getAction())) {
+            launchFolder = i.getStringExtra("folder");
+        }
     }
 
     private void sendLaunch() {
-        if (!pageReady || launchGroup == null || mode != NONE) return;
-        emit("t", "launch", "c", launchGroup);
-        launchGroup = null;
+        if (!pageReady || mode != NONE || (launchGroup == null && launchApp == null && launchFolder == null)) return;
+        emit("t", "launch", "c", launchGroup, "a", launchApp, "f", launchFolder);
+        launchGroup = launchApp = launchFolder = null;
     }
 
     @Override
@@ -389,7 +393,7 @@ public class MainActivity extends Activity {
         PendingIntent pi = PendingIntent.getBroadcast(this, ticket, back, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
         try {
             if (mode == AWAY) {
-                keepIcon(p);
+                Icons.keep(this, p);
                 sizes.edit().putLong(p, codeSize(p)).apply();
                 installer.requestArchive(p, pi.getIntentSender());
             } else {
@@ -588,58 +592,18 @@ public class MainActivity extends Activity {
     };
 
     private final Runnable changed = new Runnable() {
-        @Override public void run() { emit("t", "state"); }
+        @Override public void run() {
+            emit("t", "state");
+            redraw(); // an app put away turns grey in the widget too
+        }
     };
 
-    // ------------------------------------------------------------------ icons
-
-    private File iconFile(String p) {
-        File dir = new File(getFilesDir(), "icons");
-        dir.mkdirs();
-        return new File(dir, p + ".png");
-    }
-
-    private byte[] png(Drawable d) {
-        int n = 144;
-        Bitmap b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        d.setBounds(0, 0, n, n);
-        d.draw(c);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        b.compress(Bitmap.CompressFormat.PNG, 100, out);
-        b.recycle();
-        return out.toByteArray();
-    }
-
-    /** Saves the icon before an app goes, so it can still be shown in grey. */
-    private void keepIcon(String p) {
-        try (FileOutputStream o = new FileOutputStream(iconFile(p))) {
-            o.write(png(pm.getApplicationIcon(p)));
-        } catch (Exception e) {
-            Log.w(TAG, "icon " + p, e);
-        }
-    }
-
-    private InputStream icon(String p) {
-        if (!p.matches("[A-Za-z0-9_.]+")) return null;
-        try {
-            File f = iconFile(p);
-            if (installed(p)) {
-                // drawn once per app version, then read from the saved copy
-                if (!f.exists() || f.lastModified() < pm.getPackageInfo(p, 0).lastUpdateTime) {
-                    byte[] b = png(pm.getApplicationIcon(p));
-                    try (FileOutputStream o = new FileOutputStream(f)) { o.write(b); }
-                    return new ByteArrayInputStream(b);
-                }
-                return new FileInputStream(f);
-            }
-            if (f.exists()) return new FileInputStream(f);
-            // put away somewhere else (Settings or the Play Store): ask Android for what it kept
-            ApplicationInfo a = pm.getApplicationInfo(p, PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_ARCHIVED_PACKAGES));
-            return new ByteArrayInputStream(png(pm.getApplicationIcon(a)));
-        } catch (Exception e) {
-            return null;
-        }
+    private void redraw() {
+        if (worker.isShutdown() || FoldersWidget.ids(this).length == 0) return;
+        final Context c = getApplicationContext();
+        worker.execute(new Runnable() {
+            @Override public void run() { FoldersWidget.draw(c); }
+        });
     }
 
     // ------------------------------------------------------------------ the page's files
@@ -652,7 +616,7 @@ public class MainActivity extends Activity {
             if (HOST.equals(u.getHost()) && path != null) {
                 try {
                     if (path.startsWith("/icon/")) {
-                        InputStream in = icon(path.substring(6));
+                        InputStream in = Icons.open(MainActivity.this, path.substring(6));
                         if (in != null) return new WebResourceResponse("image/png", null, 200, "OK", Collections.singletonMap("Cache-Control", "max-age=3600"), in);
                     } else if (path.matches("/[a-z0-9]+\\.(html|css|js|woff2)")) {
                         String ext = path.substring(path.lastIndexOf('.') + 1);
@@ -805,6 +769,39 @@ public class MainActivity extends Activity {
             if (worker.isShutdown()) return;
             worker.execute(new Runnable() {
                 @Override public void run() { readApps(); }
+            });
+        }
+
+        /** The folders as the page shows them, for the home-screen widget. */
+        @JavascriptInterface
+        public void folders(String json) {
+            if (json.equals(FoldersWidget.prefs(MainActivity.this).getString("folders", null))) return;
+            FoldersWidget.prefs(MainActivity.this).edit().putString("folders", json).apply();
+            redraw();
+        }
+
+        /** Apps opened from the widget since last asked: package -> times. */
+        @JavascriptInterface
+        public String taps() {
+            SharedPreferences t = getSharedPreferences("taps", MODE_PRIVATE);
+            String all = new JSONObject(t.getAll()).toString();
+            t.edit().clear().apply();
+            return all;
+        }
+
+        /** "no": this home screen can't take it from here. "on": it's already there. "off": it can be added. */
+        @JavascriptInterface
+        public String widget() {
+            if (FoldersWidget.ids(MainActivity.this).length > 0) return "on";
+            return AppWidgetManager.getInstance(MainActivity.this).isRequestPinAppWidgetSupported() ? "off" : "no";
+        }
+
+        @JavascriptInterface
+        public void addWidget() {
+            main.post(new Runnable() {
+                @Override public void run() {
+                    AppWidgetManager.getInstance(MainActivity.this).requestPinAppWidget(new ComponentName(MainActivity.this, FoldersWidget.class), null, null);
+                }
             });
         }
 

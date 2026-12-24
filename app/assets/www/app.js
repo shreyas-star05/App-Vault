@@ -38,6 +38,12 @@ const here = c => appsOf(c).filter(p => st(p) !== 'none');
 const canPut = p => st(p) === 'in' && !mine.pins.includes(p) && info[p].can !== false;
 const all = () => [...new Set(cats.flatMap(appsOf))];
 
+/** Apps opened from the home-screen widget count as opened too. */
+function countTaps() {
+  const t = Object.entries(JSON.parse(H.taps()));
+  t.forEach(([p, n]) => { mine.opens[p] = (mine.opens[p] || 0) + n; });
+  if (t.length) save();
+}
 function refresh() {
   info = JSON.parse(H.state(JSON.stringify([...new Set([...all(), ...roll.list.map(a => a.p)])])));
   for (const p in busy) if (st(p) === 'in') delete busy[p];
@@ -177,7 +183,19 @@ function drawShelf() {
     return `<div class="soft fold" data-f="${f.id}"><button class="lid" data-f="${f.id}" aria-label="Open ${esc(folderName(f))}, ${plural(g.length, 'app')}"><b>${esc(folderName(f))}</b></button>
       <div class="in">${g.slice(0, many ? 5 : 6).map(a => cell(a)).join('')}${many ? `<button class="cell all" data-f="${f.id}" aria-label="All ${g.length} apps"><span>+${g.length - 5}</span></button>` : ''}</div></div>`;
   }).join(''));
+  share();
 }
+/** Hands the folders to the home-screen widget, a moment after the last change. */
+let sending = 0;
+function share() {
+  clearTimeout(sending);
+  sending = setTimeout(() => H.folders(JSON.stringify(order.map(id => {
+    const f = FOLDERS.find(x => x.id === id), g = inside(f);
+    return { id, name: folderName(f), n: g.length, apps: g.slice(0, 12).map(a => ({ p: a.p, n: a.n })) };
+  }))), 300);
+}
+const offerWidget = () => { $('#towidget').hidden = H.widget() !== 'off'; };
+$('#towidget').onclick = () => { buzz('tick'); H.addWidget(); };
 function openApp(p) {
   if (st(p) === 'away') return bringBack([p]);
   mine.opens[p] = (mine.opens[p] || 0) + 1; save();
@@ -377,15 +395,28 @@ function drawPick() {
   }) : [el('p', '', 'No app by that name.')]));
 }
 
+/** A folder tapped in the widget opens here. On the very first start the apps are still being read. */
+let waiting = null;
+function showFolder(id) {
+  if (!FOLDERS.some(f => f.id === id)) return;
+  if (!roll.list.length) { waiting = id; return; }
+  waiting = null;
+  if (open) leave();
+  shut(); track.scrollTo({ left: track.clientWidth, behavior: 'instant' });
+  setTimeout(() => openFolder(id), 60);
+}
+
 // ---------------------------------------------------------------- messages from Android
 window.onHost = m => {
   if (m.t === 'step') step(m.p, m.i);
-  else if (m.t === 'state') { refresh(); H.apps(); }
-  else if (m.t === 'apps') { roll = { list: m.list }; store.set('roll', roll); refresh(); }
+  else if (m.t === 'state') { countTaps(); refresh(); offerWidget(); H.apps(); }
+  else if (m.t === 'apps') { roll = { list: m.list }; store.set('roll', roll); refresh(); if (waiting) showFolder(waiting); }
   else if (m.t === 'busy') { if (m.text) busy[m.p] = m.text; else delete busy[m.p]; if (open) drawGroup(); }
   else if (m.t === 'installed') { if (picker) { picker.apps = m.list; drawPick(); } }
   else if (m.t === 'note') toast(`${nameOf(m.p)}: ${m.text}`);
   else if (m.t === 'insets') { document.documentElement.style.setProperty('--top', m.top + 'px'); document.documentElement.style.setProperty('--bottom', m.bottom + 'px'); }
+  else if (m.t === 'launch' && m.a) { shut(); if (st(m.a) === 'away') setTimeout(() => bringBack([m.a]), 450); else toast('That app is no longer on your phone.'); }
+  else if (m.t === 'launch' && m.f) showFolder(m.f);
   else if (m.t === 'launch') { const c = cats.find(x => x.id === m.c); if (c) { go(c.id); const a = here(c).filter(p => st(p) === 'away'); if (a.length) setTimeout(() => bringBack(a), 450); } }
   else if (m.t === 'done') {
     const q = queue; queue = null;
@@ -417,7 +448,9 @@ $('#knob').onclick = () => putAway(all().filter(canPut));
 
 paint(store.get('dark', matchMedia('(prefers-color-scheme: dark)').matches));
 buildTiles();
+countTaps();
 refresh();
+offerWidget();
 onTrack();
 H.apps();
 H.ready(JSON.stringify(cats.slice(0, 4).map(c => ({ id: c.id, name: c.name }))));

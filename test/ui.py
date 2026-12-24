@@ -22,7 +22,7 @@ MOCK = r"""
  window.__phone=phone;
  window.Host={ state:j=>{const o={};JSON.parse(j).forEach(p=>{const x=phone[p];o[p]=x?{s:x[0],size:x[1]*MB,can:p!=='com.netflix.mediaclient'}:{s:'none'}});return JSON.stringify(o)},
   haptic:()=>{}, bars:say('bars'), get:say('get'), open:say('open'), info:say('info'), stop:()=>{q.stop=true}, ready:s=>{__calls.push(['ready',s]);send({t:'insets',top:30,bottom:18})},
-  me:()=>'com.shreyas.almari', askUsage:()=>{__calls.push(['askUsage']);window.__usage=true},
+  me:()=>'com.shreyas.almari', folders:s=>{window.__folders=JSON.parse(s)}, taps:()=>{const t=window.__taps||{};window.__taps={};return JSON.stringify(t)}, widget:()=>window.__widget||'off', addWidget:say('addWidget'), askUsage:()=>{__calls.push(['askUsage']);window.__usage=true},
   apps:()=>{const D=864e5,N=Date.now();const L=__ALL.filter(a=>!phone[a[0]]||phone[a[0]][0]==='in').map(([p,n,c=-1,u=0,x=''])=>({p,n,c,y:x.includes('y'),f:x.includes('f'),...(window.__usage?{u,m:u?N-3e6:N-D*((n.length*7)%50+2)}:{})}));L.forEach(a=>{if(!phone[a.p])phone[a.p]=['in',40]});send({t:'apps',usage:!!window.__usage,list:L},40)},
   installed:()=>send({t:'installed',list:Object.keys(phone).filter(p=>phone[p][0]==='in').map(p=>({p,n:({'com.example.chess':'Chess Club','com.example.scanner':'Page Scanner','com.ubercab':'Uber','in.swiggy.android':'Swiggy'})[p]||p.split('.').pop()})).sort((a,b)=>a.n.localeCompare(b.n))},60),
   run:(mode,j)=>{const l=JSON.parse(j);__calls.push(['run',mode,l]);q={stop:false};let i=0,ok=0,bytes=0;const nx=()=>{if(i>=l.length||q.stop)return send({t:'done',ok,bytes});const p=l[i];send({t:'step',p,i});setTimeout(()=>{if(!q.stop){ok++;bytes+=phone[p][1]*MB;if(mode==='away')phone[p][0]='away';else{send({t:'busy',p,text:'Downloading 40%'});setTimeout(()=>{phone[p][0]='in';send({t:'state'})},1500)}}i++;nx()},window.__slow||250)};nx()} };
@@ -105,6 +105,16 @@ def run():
         p.evaluate("localStorage.setItem('mine', JSON.stringify({added:{},hidden:[],pins:[],names:{},place:{'com.truecaller':'money','com.ubercab':'k99'},kinds:[],opens:{'com.ubercab':2},order:'use'}))"); p.reload(); p.wait_for_timeout(700)
         m = p.evaluate("JSON.parse(localStorage.getItem('mine'))"); assert m['folder'] == {'com.truecaller':'money'} and 'place' not in m and m['opens'] == {'com.ubercab':2}, m
         p.click('#tabs button >> nth=1'); p.wait_for_timeout(900); assert len(tiles()) == 8 and tiles()[0] == 'travel'
+        p.evaluate("localStorage.removeItem('mine')"); p.reload(); p.wait_for_timeout(700)
+        # home-screen widget: the folders are handed over, its taps count, and a tapped folder or put-away app opens here
+        p.wait_for_timeout(500); w = p.evaluate('__folders'); assert len(w) == 8 and w[0]['id'] == 'social' and max(len(f['apps']) for f in w) <= 12 and w[-1]['n'] > 6, w
+        p.click('#tabs button >> nth=1'); p.wait_for_timeout(900); shot('29-widget-button'); p.click('#towidget'); assert calls()[-1] == ['addWidget']
+        p.evaluate("__widget='on'; __taps={'com.linkedin.android':9}; onHost({t:'state'})"); p.wait_for_timeout(700)
+        assert not p.locator('#towidget').is_visible() and p.evaluate("JSON.parse(localStorage.getItem('mine')).opens['com.linkedin.android']") == 9
+        assert p.evaluate("__folders.find(f=>f.id==='social').apps[0].p") == 'com.linkedin.android'
+        p.evaluate('goBack()'); p.wait_for_timeout(800); p.evaluate("onHost({t:'launch',f:'travel'})"); p.wait_for_timeout(700); shot('30-from-widget'); assert 'Travel' in p.inner_text('#sheet h2') and p.locator('#sheet .cell').count() > 3
+        p.evaluate("onHost({t:'launch',a:'com.Dominos'})"); p.wait_for_timeout(900); assert calls()[-1] == ['run','back',['com.Dominos']], calls()[-1]; p.wait_for_timeout(2500)
+        p.evaluate("onHost({t:'launch',f:'nonsense'})"); p.evaluate("onHost({t:'launch',a:'com.gone'})"); p.wait_for_timeout(600); p.evaluate('goBack()'); p.wait_for_timeout(800)
         p.evaluate("localStorage.removeItem('mine')"); p.reload(); p.wait_for_timeout(700)
         # dark
         p.click('#theme'); p.wait_for_timeout(300); shot('12-theme-mid'); p.wait_for_timeout(700); shot('13-dark'); p.click('.tile >> nth=1 >> .open'); p.wait_for_timeout(700); shot('14-dark-group'); p.evaluate('goBack()'); p.wait_for_timeout(600)
