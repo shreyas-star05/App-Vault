@@ -57,7 +57,8 @@ state = lambda: json.loads(p.js(f"Host.state('[\"{DUMMY}\"]')"))[DUMMY]
 check('page starts without errors', p.js("document.querySelectorAll('.tile').length") == 9)
 check('insets reach the page', p.js("getComputedStyle(document.documentElement).getPropertyValue('--top')"))
 s = state(); check('sees the dummy app', s['s'] == 'in' and s['size'] > 0, s); check('Android says it can be archived', s.get('can'), s)
-p.js("(()=>{const m=JSON.parse(localStorage.getItem('mine')||'{}');m.tops=['com.example.dummy'];m.added={'com.example.dummy':'other'};m.names={'com.example.dummy':'Dummy Shop'};localStorage.setItem('mine',JSON.stringify(m));location.reload()})()"); time.sleep(4)   # so it's among a folder's first six
+p.js("(()=>{const m=JSON.parse(localStorage.getItem('mine')||'{}');m.tops=['com.example.dummy'];m.added={'com.example.dummy':'other'};m.names={'com.example.dummy':'Dummy Shop'};localStorage.setItem('mine',JSON.stringify(m));})()"); time.sleep(3)   # among a folder's first six, and with a group to come back to
+sh(f'am force-stop {PKG}'); sh(f'am start -W -n {PKG}/.MainActivity'); p = Page(); time.sleep(4); check('settings survive a restart', p.js("JSON.parse(localStorage.getItem('mine')).tops[0]") == DUMMY)
 p.js("window.__got=[]; const _o=window.onHost; window.onHost=m=>{__got.push(m); _o(m)}")
 got = lambda t: p.js(f"JSON.stringify(__got.filter(m=>m.t==='{t}').pop()||null)")
 p.js('Host.apps()'); a = json.loads(until(lambda: got('apps') != 'null' and got('apps'), 30) or 'null')
